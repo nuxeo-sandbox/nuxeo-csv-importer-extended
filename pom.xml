@@ -3,7 +3,7 @@
   <parent>
     <groupId>org.nuxeo</groupId>
     <artifactId>nuxeo-parent</artifactId>
-    <version>2025.0.178</version>
+    <version>2025.16</version>
   </parent>
   <groupId>org.nuxeo.labs</groupId>
   <artifactId>nuxeo-csv-importer-extended-parent</artifactId>
@@ -21,7 +21,9 @@
   <modules>
     <module>nuxeo-csv-importer-extended-core</module>
     <module>nuxeo-csv-importer-extended-package</module>
+    <!--
     <module>nuxeo-csv-importer-extended-docker</module>
+      -->
     <module>nuxeo-csv-importer-extended-webui</module>
   </modules>
   <scm>
