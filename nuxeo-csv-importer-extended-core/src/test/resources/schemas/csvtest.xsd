@@ -1,0 +1,18 @@
+<?xml version="1.0"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+  targetNamespace="http://www.nuxeo.org/labs/schemas/csvtest/"
+  xmlns:csvtest="http://www.nuxeo.org/labs/schemas/csvtest/">
+
+  <xs:include schemaLocation="core-types.xsd" />
+
+  <xs:complexType name="address">
+    <xs:sequence>
+      <xs:element name="street" type="xs:string" />
+      <xs:element name="city" type="xs:string" />
+      <xs:element name="map" type="csvtest:content" />
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:element name="address" type="csvtest:address" />
+
+</xs:schema>

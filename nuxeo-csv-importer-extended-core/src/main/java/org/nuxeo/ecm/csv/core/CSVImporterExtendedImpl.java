@@ -37,8 +37,7 @@ public class CSVImporterExtendedImpl extends CSVImporterImpl {
             return new CSVImporterExtendedWork(session.getRepositoryName(), parentPath, session.getPrincipal().getName(), blob,
                     options).launch();
         } else {
-            return new CSVImporterWork(session.getRepositoryName(), parentPath, session.getPrincipal().getName(), blob,
-                    options).launch();
+            return super.launchImport(session, parentPath, blob, options);
         }
     }
 
