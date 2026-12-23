@@ -1,6 +1,10 @@
 # Description
 
-This repository contains An extension of the Nuxeo Platform CSV importer with support for zip archives containing both a metadata csv file and the binary files
+This repository contains an extension of the Nuxeo Platform CSV importer: it also accepts a zip file holding a `metadata.csv` file and the files to import.
+
+> [!NOTE]
+> Nuxeo also has a built-in zip import, supported as part of the platform. Before using this plugin, check whether the built-in import is enough for you: see [Plugin or built-in zip import?](#plugin-or-built-in-zip-import)
+
 # How to build
 
 ```
@@ -18,14 +22,71 @@ mvn -DskipDocker=true clean install
 
 # How to use
 
-This plugin extends the default CSV import plugin. All the [documentation of the CSV importer](https://doc.nuxeo.com/nxdoc/nuxeo-csv/) remains applicable. In addition to this, the plugin brings the ability to upload a zip file instead of a simple .csv file.
-The expected structure of the archive is the following:
-- a metadata.csv file which follows the [format](https://doc.nuxeo.com/nxdoc/nuxeo-csv/#csv-file-definition) of the Nuxeo CSV importer
-- binary files
+This plugin extends the default CSV importer. All the [documentation of the CSV importer](https://doc.nuxeo.com/nxdoc/nuxeo-csv/) remains applicable. In addition, the **CSV** tab of the Web UI creation dialog also accepts a zip file holding:
+- a `metadata.csv` file at the root of the zip, which follows the [format](https://doc.nuxeo.com/nxdoc/nuxeo-csv/#csv-file-definition) of the Nuxeo CSV importer
+- the files to import, at the root of the zip or in subfolders
 
-To link a binary file to a document, the binary path in the zip archive must be set in the name column of the csv file
+To attach a file to a document, put the path of the file inside the zip in the file column of the CSV file, for example `file:content`:
 
-An sample zip archive is available [here](https://github.com/nuxeo-sandbox/nuxeo-csv-importer-extended/blob/master/nuxeo-csv-importer-extended-core/src/test/resources/files/meta-data.csv)
+```csv
+name,type,dc:title,file:content
+contracts,Folder,Contracts,
+contracts/contract-1,File,Contract 1,pdf/contract-1.pdf
+photo-1,File,Photo 1,photo-1.jpg
+```
+
+- As with the CSV importer, `name` can be a path to create documents in subfolders (`contracts/contract-1` is created in the `contracts` folder created by the previous line).
+- The document gets the name of the file as filename (`contract-1.pdf`).
+- Files can also be referenced in complex and list properties, written in JSON, like `[{"file": {"content": "pdf/annex.pdf"}}]` for `files:files`.
+- When a file is not in the zip, the line is reported as an error and its document is not created.
+
+A sample zip file is available [here](nuxeo-csv-importer-extended-core/src/test/resources/files/test-csv-importer.zip).
+
+> [!TIP]
+> `metadata.csv` must be at the root of the zip, otherwise the import fails with an error. On macOS, using **Compress** on a folder puts the folder itself in the zip: select the files inside the folder instead, then use **Compress**.
+
+# Plugin or built-in zip import?
+
+Nuxeo has a built-in zip import, provided by the File Manager (`CSVZipImporter`). It is part of the platform and supported, while this plugin is not (see [Support](#support)). If the built-in import is enough for you, prefer it.
+
+## Using the built-in zip import
+
+1. Create a zip file holding a `meta-data.csv` file (with a dash) at its root, and the files to import.
+2. In Web UI, drag and drop the zip file on a folder (or use the **Import** tab of the creation dialog), then click **Create**. Do not click **Add Properties**: it creates a single document holding the zip file.
+
+With the REST API, call the `FileManager.Import` operation with the zip file as input and the target folder (path or id) in the `currentDocument` context variable.
+
+Example of `meta-data.csv`:
+
+```csv
+id,type,dc:title,dc:description,file.content
+contract-1,File,Contract 1,Signed contract,contract-1.pdf
+photo-1,File,Photo 1,,images/photo-1.jpg
+```
+
+- `id`: the name of the document. When a document with this name already exists in the target folder, it is updated. Without an `id` column, documents get a random name.
+- Never leave an `id` empty: the line would then update the target folder itself.
+- `type`: the document type, required to create a document.
+- Properties: use `prefix:field` for schemas with a prefix, like `dc:title`, and `schema.field` for schemas without prefix, like `file.content`. A column that does not match a property is ignored, so `file:content` is ignored.
+- Values: only text, integers, longs and dates written as `dd/MM/yyyy` are imported. Other values (decimals, booleans, lists, complex properties, other date formats) are ignored.
+- Files: only for properties named `content`, like `file.content`. The document gets the path of the file in the zip as filename (`images/photo-1.jpg`). When the file is not in the zip, the property is left empty.
+- Save the CSV file without BOM (Excel's "CSV UTF-8" format adds one): with a BOM, the first column is not recognized.
+
+## Comparison
+
+| | Built-in zip import | This plugin |
+|---|---|---|
+| Support | Part of the platform, supported | Sandbox plugin, not supported |
+| CSV file in the zip | `meta-data.csv` | `metadata.csv` |
+| In Web UI | Drop the zip file on a folder, then click **Create** | **CSV** tab of the creation dialog |
+| Subfolders | No, all the documents are created in the target folder | Yes, `name` can be a path like `folder/document` |
+| Values | Text, integers, longs and `dd/MM/yyyy` dates | All the values supported by the CSV importer, including lists and complex properties |
+| Files | Properties named `content` | Any file property, also in complex and list properties |
+| Execution | Immediate, during the upload request | In the background, with a progress bar |
+| Errors | Only in the server logs. An invalid line (unknown type, `id` holding a `/`, ...) stops the import | Import report with the result of each line, also by email if requested |
+| CSV file with BOM | First column not recognized | Supported |
+
+In short, the built-in import is enough for simple imports: documents with text, number or date properties and their main file, all in the same folder. Use this plugin when you need subfolders, other types of values, files in complex properties or an import report.
 
 # Known limitations
 This plugin is a work in progress.
@@ -39,7 +100,7 @@ These solutions are provided for inspiration and we encourage customers to use t
 This is a moving project (no API maintenance, no deprecation process, etc.) If any of these solutions are found to be useful for the Nuxeo Platform in general, they will be integrated directly into platform, not maintained here.
 
 # Nuxeo Marketplace
-This plugin is published on the [marketplace]((https://connect.nuxeo.com/nuxeo/site/marketplace/package/nuxeo-csv-importer-extended))
+This plugin is published on the [marketplace](https://connect.nuxeo.com/nuxeo/site/marketplace/package/nuxeo-csv-importer-extended)
 
 # License
 

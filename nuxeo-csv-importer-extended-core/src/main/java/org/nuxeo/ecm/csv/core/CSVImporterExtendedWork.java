@@ -19,210 +19,135 @@
 
 package org.nuxeo.ecm.csv.core;
 
-import org.apache.commons.csv.CSVFormat;
-import org.apache.commons.csv.CSVParser;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.Serializable;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+
+import org.apache.commons.io.FilenameUtils;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import java.util.List;
-import org.nuxeo.ecm.automation.core.util.ComplexTypeJSONDecoder;
 import org.nuxeo.ecm.core.api.Blob;
 import org.nuxeo.ecm.core.api.Blobs;
+import org.nuxeo.ecm.core.api.CloseableFile;
 import org.nuxeo.ecm.core.schema.types.ComplexType;
 import org.nuxeo.ecm.core.schema.types.CompositeType;
 import org.nuxeo.ecm.core.schema.types.Field;
-import org.nuxeo.ecm.core.schema.types.ListType;
-import org.nuxeo.ecm.core.schema.types.SimpleTypeImpl;
 import org.nuxeo.ecm.core.schema.types.Type;
-import org.nuxeo.ecm.core.schema.types.primitives.BooleanType;
-import org.nuxeo.ecm.core.schema.types.primitives.DateType;
-import org.nuxeo.ecm.core.schema.types.primitives.DoubleType;
-import org.nuxeo.ecm.core.schema.types.primitives.IntegerType;
-import org.nuxeo.ecm.core.schema.types.primitives.LongType;
-import org.nuxeo.ecm.core.schema.types.primitives.StringType;
-import org.nuxeo.ecm.core.transientstore.api.TransientStore;
 
-import java.io.File;
-import java.io.IOException;
-import java.io.InputStreamReader;
-import java.io.Reader;
-import java.io.Serializable;
-import java.text.DateFormat;
-import java.text.ParseException;
-import java.util.Map;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipException;
-import java.util.zip.ZipFile;
-
+/**
+ * Imports a zip file holding a {@code metadata.csv} file and the files it references.
+ * <p>
+ * The import itself is run by {@link CSVImporterWork}, with all its checks and its report. This class only reads
+ * {@code metadata.csv} and the files from the zip file, which stays open during the import.
+ */
 public class CSVImporterExtendedWork extends CSVImporterWork {
 
-    private static final String MARKER = "metadata.csv";
+    private static final long serialVersionUID = 1L;
 
     private static final Logger log = LogManager.getLogger(CSVImporterExtendedWork.class);
 
-    protected ZipFile zip = null;
+    private static final String METADATA_CSV = "metadata.csv";
 
-    public CSVImporterExtendedWork(String repositoryName, String parentPath, String username, Blob csvBlob, CSVImporterOptions options) {
+    // opened and closed during work(), never serialized with the work
+    private transient CloseableFile archiveFile;
+
+    private transient ZipFile archive;
+
+    public CSVImporterExtendedWork(String repositoryName, String parentPath, String username, Blob csvBlob,
+            CSVImporterOptions options) {
         super(repositoryName, parentPath, username, csvBlob, options);
     }
 
     @Override
     public void work() {
-        TransientStore store = getStore();
-        setStatus("Importing");
-        openUserSession();
-        CSVFormat csvFormat = CSVFormat.DEFAULT.builder()
-                .setHeader()
-                .setEscape(options.getEscapeCharacter())
-                .setCommentMarker(options.getCommentMarker())
-                .setIgnoreSurroundingSpaces(true).build();
         try {
-            try (var cFile = getBlob().getCloseableFile()) {
-                getArchiveFileIfValid(cFile.getFile());
-            }
-        } catch (IOException e) {
-            log.error(e);
+            super.work();
+        } finally {
+            closeArchive();
         }
-        if (zip == null) {
-            return;
-        }
-        ZipEntry index = zip.getEntry(MARKER);
+    }
 
-        try (Reader in = new InputStreamReader(zip.getInputStream(index)); CSVParser parser = csvFormat.parse(in)) {
-            doImport(parser);
-        } catch (IOException e) {
-            logError(0, "Error while doing the import: %s", LABEL_CSV_IMPORTER_ERROR_DURING_IMPORT, e.getMessage());
-            log.debug(e, e);
+    /**
+     * Returns a reader on the {@code metadata.csv} file of the zip file. The caller reports any error in the import
+     * logs.
+     */
+    @Override
+    protected BufferedReader newReader(Blob blob) throws IOException {
+        ZipFile zip = openArchive(blob);
+        ZipEntry entry = zip.getEntry(METADATA_CSV);
+        if (entry == null) {
+            throw new IOException(String.format("The zip file must contain a '%s' file at its root", METADATA_CSV));
         }
-        store.putParameter(id, "logs", importLogs);
-        if (options.sendEmail()) {
-            setStatus("Sending email");
-            sendMail();
-        }
-        setStatus(null);
+        return super.newReader(Blobs.createBlob(zip.getInputStream(entry)));
     }
 
     @Override
-    protected Blob createBlobFromFilePath(String fileRelativePath) {
-        ZipEntry blobIndex = zip.getEntry(fileRelativePath);
-        if (blobIndex != null) {
-            Blob blob;
-            try {
-                blob = Blobs.createBlob(zip.getInputStream(blobIndex));
-            } catch (IOException e) {
-                throw new RuntimeException(e);
-            }
-            blob.setFilename(fileRelativePath);
-            return blob;
-        } else {
+    protected Blob createBlobFromFilePath(String fileRelativePath) throws IOException {
+        ZipEntry entry = archive.getEntry(fileRelativePath);
+        if (entry == null || entry.isDirectory()) {
             return null;
         }
+        Blob blob = Blobs.createBlob(archive.getInputStream(entry));
+        blob.setFilename(FilenameUtils.getName(fileRelativePath));
+        return blob;
     }
 
+    /**
+     * Reads the value of any blob property from the zip file, whatever the name of its type. The standard importer
+     * converts the other properties, and reads the blobs they contain with {@link #createBlobFromFilePath(String)}.
+     */
     @Override
     protected Serializable convertValue(CompositeType compositeType, String fieldName, String headerValue,
-                                        String stringValue, long lineNumber) {
-        if (compositeType.hasField(fieldName)) {
-            Field field = compositeType.getField(fieldName);
-            if (field != null) {
-                try {
-                    Serializable fieldValue = null;
-                    Type fieldType = field.getType();
-                    if (fieldType.isComplexType()) {
-                        if (fieldType instanceof ComplexType complex) {
-                            if (complex.getFieldsCount() == 6 && complex.hasField("digest")) {
-                                fieldValue = (Serializable) createBlobFromFilePath(stringValue);
-                                if (fieldValue == null) {
-                                    logError(lineNumber, "The file '%s' does not exist",
-                                            LABEL_CSV_IMPORTER_NOT_EXISTING_FILE, stringValue);
-                                    return null;
-                                }
-                            }
-                        } else {
-                            fieldValue = (Serializable) ComplexTypeJSONDecoder.decode((ComplexType) fieldType,
-                                    stringValue);
-                            replaceBlobs((Map<String, Object>) fieldValue);
-                        }
-                    } else {
-                        if (fieldType.isListType()) {
-                            Type listFieldType = ((ListType) fieldType).getFieldType();
-                            if (listFieldType.isSimpleType()) {
-                                /*
-                                 * Array.
-                                 */
-                                fieldValue = stringValue.split(options.getListSeparatorRegex());
-                            } else {
-                                /*
-                                 * Complex list.
-                                 */
-                                fieldValue = (Serializable) ComplexTypeJSONDecoder.decodeList((ListType) fieldType,
-                                        stringValue);
-                                replaceBlobs((List<Object>) fieldValue);
-                            }
-                        } else {
-                            /*
-                             * Primitive type.
-                             */
-                            Type type = field.getType();
-                            if (type instanceof SimpleTypeImpl) {
-                                type = type.getSuperType();
-                            }
-                            if (type.isSimpleType()) {
-                                if (type instanceof StringType) {
-                                    fieldValue = stringValue;
-                                } else if (type instanceof IntegerType) {
-                                    fieldValue = Integer.valueOf(stringValue);
-                                } else if (type instanceof LongType) {
-                                    fieldValue = Long.valueOf(stringValue);
-                                } else if (type instanceof DoubleType) {
-                                    fieldValue = Double.valueOf(stringValue);
-                                } else if (type instanceof BooleanType) {
-                                    fieldValue = Boolean.valueOf(stringValue);
-                                } else if (type instanceof DateType) {
-                                    DateFormat dateFormat = options.getDateFormat();
-                                    fieldValue = dateFormat != null ? dateFormat.parse(stringValue) : stringValue;
-                                }
-                            }
-                        }
-                    }
-                    return fieldValue;
-                } catch (ParseException | NumberFormatException | IOException e) {
-                    logError(lineNumber, "Unable to convert field '%s' with value '%s'",
-                            LABEL_CSV_IMPORTER_CANNOT_CONVERT_FIELD_VALUE, headerValue, stringValue);
-                    log.debug(e, e);
-                }
-            }
-        } else {
-            logError(lineNumber, "Field '%s' does not exist on type '%s'", LABEL_CSV_IMPORTER_NOT_EXISTING_FIELD,
-                    headerValue, compositeType.getName());
+            String stringValue, long lineNumber) {
+        Field field = compositeType.hasField(fieldName) ? compositeType.getField(fieldName) : null;
+        if (field == null || !isBlobType(field.getType())) {
+            return super.convertValue(compositeType, fieldName, headerValue, stringValue, lineNumber);
         }
-        return null;
-    }
-
-
-
-    public ZipFile getArchiveFileIfValid(File file) throws IOException {
         try {
-            zip = new ZipFile(file);
-        } catch (ZipException e) {
-            log.debug("file is not a zipfile ! ", e);
-            return null;
+            Blob blob = createBlobFromFilePath(stringValue);
+            if (blob == null) {
+                logError(lineNumber, "The file '%s' does not exist", LABEL_CSV_IMPORTER_NOT_EXISTING_FILE,
+                        stringValue);
+            }
+            return (Serializable) blob;
         } catch (IOException e) {
-            log.debug("can not open zipfile ! ", e);
+            logError(lineNumber, "Unable to convert field '%s' with value '%s'",
+                    LABEL_CSV_IMPORTER_CANNOT_CONVERT_FIELD_VALUE, headerValue, stringValue);
+            log.debug(e, e);
             return null;
-        }
-
-        ZipEntry marker = zip.getEntry(MARKER);
-
-        if (marker == null) {
-            zip.close();
-            return null;
-        } else {
-            return zip;
         }
     }
 
-    public Blob getBlob() {
-        return getStore().getBlobs(id).get(0);
+    // a blob type has the 6 fields of the "content" type, whatever its name
+    private static boolean isBlobType(Type type) {
+        return type instanceof ComplexType complexType && complexType.getFieldsCount() == 6
+                && complexType.hasField("digest");
+    }
+
+    private ZipFile openArchive(Blob blob) throws IOException {
+        if (archive == null) {
+            archiveFile = blob.getCloseableFile();
+            try {
+                archive = new ZipFile(archiveFile.getFile());
+            } catch (IOException e) {
+                closeArchive();
+                throw new IOException(
+                        String.format("'%s' is not a valid zip file: %s", blob.getFilename(), e.getMessage()), e);
+            }
+        }
+        return archive;
+    }
+
+    private void closeArchive() {
+        // closes the zip file, then its local copy (deleted when it is a temporary file)
+        try (CloseableFile file = archiveFile; ZipFile zip = archive) {
+            archive = null;
+            archiveFile = null;
+        } catch (IOException e) {
+            log.warn("Unable to close the zip file of import: {}", id, e);
+        }
     }
 
 }

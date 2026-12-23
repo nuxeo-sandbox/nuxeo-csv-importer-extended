@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<component name="org.nuxeo.labs.csv.extended.test.types">
+
+  <require>org.nuxeo.ecm.core.CoreExtensions</require>
+
+  <extension target="org.nuxeo.ecm.core.schema.TypeService" point="schema">
+    <schema name="csvtest" src="schemas/csvtest.xsd" prefix="csvtest" />
+  </extension>
+
+  <extension target="org.nuxeo.ecm.core.schema.TypeService" point="doctype">
+    <doctype name="File" append="true">
+      <schema name="csvtest" />
+    </doctype>
+  </extension>
+
+</component>
