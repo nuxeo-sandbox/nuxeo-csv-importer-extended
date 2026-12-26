@@ -5,11 +5,17 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.nuxeo.ecm.csv.core.CSVImporterExtendedImpl.ZIP_MIMETYPE;
+import static org.nuxeo.ecm.csv.core.CSVImporterExtendedWork.MAX_FILE_SIZE_PROP_NAME;
 
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.Serializable;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.zip.ZipEntry;
@@ -41,6 +47,7 @@ import org.nuxeo.runtime.test.runner.Deploy;
 import org.nuxeo.runtime.test.runner.Features;
 import org.nuxeo.runtime.test.runner.FeaturesRunner;
 import org.nuxeo.runtime.test.runner.TransactionalFeature;
+import org.nuxeo.runtime.test.runner.WithFrameworkProperty;
 
 @RunWith(FeaturesRunner.class)
 @Features({ PlatformFeature.class, TransactionalFeature.class })
@@ -175,6 +182,33 @@ public class TestCSVImporterExtendedImpl {
         assertTrue(getImportedDocuments().isEmpty());
     }
 
+    @Test
+    @WithFrameworkProperty(name = MAX_FILE_SIZE_PROP_NAME, value = "200")
+    public void shouldReportTooLargeFile() throws IOException {
+        String importId = launchImport(createZipWithLargeFile());
+
+        assertLargeFileReported(importId);
+    }
+
+    @Test
+    @WithFrameworkProperty(name = MAX_FILE_SIZE_PROP_NAME, value = "200")
+    public void shouldReportTooLargeFileWithWrongDeclaredSize() throws IOException {
+        Blob zip = createZipWithLargeFile();
+        setDeclaredSize(zip, "large.txt", 10);
+        String importId = launchImport(zip);
+
+        assertLargeFileReported(importId);
+    }
+
+    @Test
+    @WithFrameworkProperty(name = MAX_FILE_SIZE_PROP_NAME, value = "10")
+    public void shouldReportTooLargeMetadataCsv() throws IOException {
+        String importId = launchImport(createZip(Map.of("metadata.csv", "name,type,dc:title\ndoc,File,Doc\n")));
+
+        assertSingleError(importId, "The file 'metadata.csv' is larger than the maximum size of 10 bytes");
+        assertTrue(getImportedDocuments().isEmpty());
+    }
+
     protected String launchImport(Blob blob) {
         String importId = csvImporter.launchImport(coreSession, testFolder.getPathAsString(), blob, OPTIONS);
         txFeature.nextTransaction();
@@ -195,6 +229,31 @@ public class TestCSVImporterExtendedImpl {
         return blob;
     }
 
+    protected Blob createZipWithLargeFile() throws IOException {
+        String csv = """
+                name,type,dc:title,file:content
+                small,File,Small,small.txt
+                large,File,Large,large.txt
+                """;
+        return createZip(Map.of("metadata.csv", csv, "small.txt", "Hello", "large.txt", "a".repeat(1000)));
+    }
+
+    // changes the size of an entry in the central directory of the zip file, the size returned by ZipEntry.getSize()
+    protected static void setDeclaredSize(Blob zip, String entryName, int size) throws IOException {
+        Path path = zip.getFile().toPath();
+        byte[] bytes = Files.readAllBytes(path);
+        byte[] name = entryName.getBytes(UTF_8);
+        ByteBuffer buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
+        // central directory file header: signature, uncompressed size at offset 24, file name at offset 46
+        for (int i = 0; i + 46 + name.length <= bytes.length; i++) {
+            if (buffer.getInt(i) == 0x02014b50
+                    && Arrays.equals(bytes, i + 46, i + 46 + name.length, name, 0, name.length)) {
+                buffer.putInt(i + 24, size);
+            }
+        }
+        Files.write(path, bytes);
+    }
+
     protected static String csvValue(String value) {
         return '"' + value.replace("\"", "\"\"") + '"';
     }
@@ -208,6 +267,15 @@ public class TestCSVImporterExtendedImpl {
         assertEquals(1, errors.size());
         String message = errors.get(0).getMessage();
         assertTrue(message, message.contains(expectedMessage));
+    }
+
+    protected void assertLargeFileReported(String importId) throws IOException {
+        List<CSVImportLog> errors = getErrors(importId);
+        assertEquals(1, errors.size());
+        assertEquals(3, errors.get(0).getLine());
+        assertEquals("The file 'large.txt' is larger than the maximum size of 200 bytes", errors.get(0).getMessage());
+        assertEquals(1, getImportedDocuments().size());
+        assertBlob("small.txt", "Hello", (Blob) getDocument("small").getPropertyValue("file:content"));
     }
 
     protected DocumentModelList getImportedDocuments() {

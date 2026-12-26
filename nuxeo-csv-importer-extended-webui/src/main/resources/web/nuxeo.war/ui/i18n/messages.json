@@ -1,3 +1,4 @@
 {
-  "nuxeo.csv.importer.extended": "Extended CSV importer"
+  "nuxeo.csv.importer.extended": "Extended CSV importer",
+  "label.csv.importer.extended.fileTooLarge": "The file {0} is larger than the maximum size of {1}"
 }

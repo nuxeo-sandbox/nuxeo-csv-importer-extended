@@ -42,12 +42,21 @@ photo-1,File,Photo 1,photo-1.jpg
 - As with the CSV importer, `name` can be a path to create documents in subfolders (`contracts/contract-1` is created in the `contracts` folder created by the previous line).
 - The document gets the name of the file as filename (`contract-1.pdf`).
 - Files can also be referenced in complex and list properties, written in JSON, like `[{"file": {"content": "pdf/annex.pdf"}}]` for `files:files`.
-- When a file is not in the zip, the line is reported as an error and its document is not created.
+- When a file is not in the zip, or is larger than the [maximum size](#maximum-file-size), the line is reported as an error and its document is not created.
 
 A sample zip file is available [here](nuxeo-csv-importer-extended-core/src/test/resources/files/test-csv-importer.zip).
 
 > [!TIP]
 > `metadata.csv` must be at the root of the zip, otherwise the import fails with an error. On macOS, using **Compress** on a folder puts the folder itself in the zip: select the files inside the folder instead, then use **Compress**.
+
+## Maximum file size
+
+To protect the server against zip bombs (small zip files holding huge files once uncompressed), each file read from the zip is limited to 500 MB once uncompressed. When `metadata.csv` is larger, the import fails. To change this limit, set this property in `nuxeo.conf`, in bytes, or `-1` for no limit:
+
+```
+# 1 GB
+nuxeo.csv.importer.extended.max.file.size=1073741824
+```
 
 # Plugin or built-in zip import?
 
@@ -94,6 +103,8 @@ In short, the built-in import is enough for simple imports: documents with text,
 
 # Known limitations
 This plugin is a work in progress.
+
+- Only the size of each file of the zip is limited (see [Maximum file size](#maximum-file-size)), not the total size of an import: a zip file can hold many files, and each line referencing a file reads it again.
 
 # Support
 
