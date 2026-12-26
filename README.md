@@ -13,11 +13,15 @@ cd nuxeo-csv-importer-extended
 mvn clean install
 ```
 
-To build the plugin without building the Docker image, use:
+The `master` branch is for LTS 2023 and the `lts2025` branch for LTS 2025: for LTS 2025, run `git checkout lts2025` before building.
+
+On `master`, the build also creates a Docker image. To build the plugin without it, use:
 
 ```
 mvn -DskipDocker=true clean install
 ```
+
+This option is not needed on `lts2025`, which does not build the Docker image.
 
 
 # How to use
