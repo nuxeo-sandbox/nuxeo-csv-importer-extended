@@ -58,6 +58,18 @@ To protect the server against zip bombs (small zip files holding huge files once
 nuxeo.csv.importer.extended.max.file.size=1073741824
 ```
 
+## File names not encoded in UTF-8
+
+Some zip tools, especially on Windows, do not encode file names in UTF-8. When such a name holds non-ASCII characters (like `é`), the zip file cannot be read: the import fails with an `invalid CEN header` error.
+
+With the LTS 2025 version of the plugin, set the charset of these names in the `org.nuxeo.ecm.zip.file.reader.charset.fallback` configuration property, for example with this XML extension in Nuxeo Studio. The zip file is read as UTF-8 first, then with this charset. This platform property also applies to the other zip features of Nuxeo, like the built-in zip import.
+
+```xml
+<extension target="org.nuxeo.runtime.ConfigurationService" point="configuration">
+  <property name="org.nuxeo.ecm.zip.file.reader.charset.fallback">cp850</property>
+</extension>
+```
+
 # Plugin or built-in zip import?
 
 Nuxeo has a built-in zip import, provided by the File Manager (`CSVZipImporter`). It is part of the platform and supported, while this plugin is not (see [Support](#support)). If the built-in import is enough for you, prefer it.
