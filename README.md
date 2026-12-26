@@ -2,26 +2,25 @@
 
 This repository contains an extension of the Nuxeo Platform CSV importer: it also accepts a zip file holding a `metadata.csv` file and the files to import.
 
+> [!IMPORTANT]
+> This `lts2023` branch holds the LTS 2023 version of the plugin, which is no longer updated. The version for LTS 2025 is in the [`master`](https://github.com/nuxeo-sandbox/nuxeo-csv-importer-extended) branch.
+
 > [!NOTE]
 > Nuxeo also has a built-in zip import, supported as part of the platform. Before using this plugin, check whether the built-in import is enough for you: see [Plugin or built-in zip import?](#plugin-or-built-in-zip-import)
 
 # How to build
 
 ```
-git clone https://github.com/nuxeo-sandbox/nuxeo-csv-importer-extended
+git clone -b lts2023 https://github.com/nuxeo-sandbox/nuxeo-csv-importer-extended
 cd nuxeo-csv-importer-extended
 mvn clean install
 ```
 
-The `master` branch is for LTS 2023 and the `lts2025` branch for LTS 2025: for LTS 2025, run `git checkout lts2025` before building.
-
-On `master`, the build also creates a Docker image. To build the plugin without it, use:
+The build also creates a Docker image. To build the plugin without it, use:
 
 ```
 mvn -DskipDocker=true clean install
 ```
-
-This option is not needed on `lts2025`, which does not build the Docker image.
 
 
 # How to use
@@ -62,7 +61,7 @@ nuxeo.csv.importer.extended.max.file.size=1073741824
 
 Some zip tools, especially on Windows, do not encode file names in UTF-8. When such a name holds non-ASCII characters (like `é`), the zip file cannot be read: the import fails with an `invalid CEN header` error.
 
-With the LTS 2025 version of the plugin, set the charset of these names in the `org.nuxeo.ecm.zip.file.reader.charset.fallback` configuration property, for example with this XML extension in Nuxeo Studio. The zip file is read as UTF-8 first, then with this charset. This platform property also applies to the other zip features of Nuxeo, like the built-in zip import.
+With the LTS 2025 version of the plugin (`master` branch), set the charset of these names in the `org.nuxeo.ecm.zip.file.reader.charset.fallback` configuration property, for example with this XML extension in Nuxeo Studio. The zip file is read as UTF-8 first, then with this charset. This platform property also applies to the other zip features of Nuxeo, like the built-in zip import.
 
 ```xml
 <extension target="org.nuxeo.runtime.ConfigurationService" point="configuration">
