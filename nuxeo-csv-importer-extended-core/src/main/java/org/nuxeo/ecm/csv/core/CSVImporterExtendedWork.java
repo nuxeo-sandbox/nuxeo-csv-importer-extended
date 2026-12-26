@@ -38,6 +38,7 @@ import org.nuxeo.ecm.core.schema.types.ComplexType;
 import org.nuxeo.ecm.core.schema.types.CompositeType;
 import org.nuxeo.ecm.core.schema.types.Field;
 import org.nuxeo.ecm.core.schema.types.Type;
+import org.nuxeo.ecm.core.utils.ZipFileReader;
 import org.nuxeo.runtime.api.Framework;
 
 /**
@@ -155,7 +156,7 @@ public class CSVImporterExtendedWork extends CSVImporterWork {
         if (archive == null) {
             archiveFile = blob.getCloseableFile();
             try {
-                archive = new ZipFile(archiveFile.getFile());
+                archive = ZipFileReader.newZipFile(archiveFile.getFile());
             } catch (IOException e) {
                 closeArchive();
                 throw new IOException(

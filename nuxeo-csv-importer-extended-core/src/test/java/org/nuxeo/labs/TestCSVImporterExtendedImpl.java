@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.io.Serializable;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -56,7 +57,8 @@ import org.nuxeo.runtime.test.runner.WithFrameworkProperty;
         "org.nuxeo.ecm.platform.types", //
         "org.nuxeo.ecm.platform.webapp.types", //
         "org.nuxeo.ecm.csv.core", //
-        "nuxeo-csv-importer-extended-core:OSGI-INF/test-types-contrib.xml" })
+        "nuxeo-csv-importer-extended-core:OSGI-INF/test-types-contrib.xml", //
+        "nuxeo-csv-importer-extended-core:OSGI-INF/test-zip-charset-contrib.xml" })
 public class TestCSVImporterExtendedImpl {
 
     protected static final CSVImporterOptions OPTIONS = new CSVImporterOptions.Builder().sendEmail(false)
@@ -183,6 +185,20 @@ public class TestCSVImporterExtendedImpl {
     }
 
     @Test
+    public void shouldImportZipWithNonUtf8FileNames() throws IOException {
+        String csv = """
+                name,type,dc:title,file:content
+                doc,File,Doc,docs/été.txt
+                """;
+        // cp850 is the fallback charset of the test configuration
+        Blob zip = createZip(Map.of("metadata.csv", csv, "docs/été.txt", "Hello"), Charset.forName("cp850"));
+        String importId = launchImport(zip);
+
+        assertTrue(getErrors(importId).isEmpty());
+        assertBlob("été.txt", "Hello", (Blob) getDocument("doc").getPropertyValue("file:content"));
+    }
+
+    @Test
     @WithFrameworkProperty(name = MAX_FILE_SIZE_PROP_NAME, value = "200")
     public void shouldReportTooLargeFile() throws IOException {
         String importId = launchImport(createZipWithLargeFile());
@@ -216,8 +232,12 @@ public class TestCSVImporterExtendedImpl {
     }
 
     protected Blob createZip(Map<String, String> entries) throws IOException {
+        return createZip(entries, UTF_8);
+    }
+
+    protected Blob createZip(Map<String, String> entries, Charset charset) throws IOException {
         File file = Framework.createTempFile("csv-importer-extended-", ".zip");
-        try (ZipOutputStream zip = new ZipOutputStream(new FileOutputStream(file))) {
+        try (ZipOutputStream zip = new ZipOutputStream(new FileOutputStream(file), charset)) {
             for (Map.Entry<String, String> entry : entries.entrySet()) {
                 zip.putNextEntry(new ZipEntry(entry.getKey()));
                 zip.write(entry.getValue().getBytes(UTF_8));
