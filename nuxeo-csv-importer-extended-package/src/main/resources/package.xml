@@ -1,9 +1,7 @@
 <!-- See documentation at http://doc.nuxeo.com/x/HgIz -->
 <package type="addon" name="nuxeo-csv-importer-extended" version="@VERSION@">
   <title>Nuxeo CSV Importer Extended</title>
-  <description>
-    <p>An extension of the Nuxeo Platform CSV importer with support for zip archive containing both a metadata csv file and the binary files</p>
-  </description>
+  <description>Extends the Nuxeo CSV importer to also import a zip file holding a metadata.csv file and the files it references.</description>
   <home-page>https://github.com/nuxeo-sandbox/nuxeo-csv-importer-extended</home-page>
   <vendor>Nuxeo</vendor>
   <installer restart="true" />
