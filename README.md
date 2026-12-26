@@ -13,15 +13,7 @@ cd nuxeo-csv-importer-extended
 mvn clean install
 ```
 
-The `master` branch is for LTS 2023 and the `lts2025` branch for LTS 2025: for LTS 2025, run `git checkout lts2025` before building.
-
-On `master`, the build also creates a Docker image. To build the plugin without it, use:
-
-```
-mvn -DskipDocker=true clean install
-```
-
-This option is not needed on `lts2025`, which does not build the Docker image.
+The `master` branch is for LTS 2025. The LTS 2023 version, which is no longer updated, is in the `lts2023` branch.
 
 
 # How to use
@@ -62,7 +54,7 @@ nuxeo.csv.importer.extended.max.file.size=1073741824
 
 Some zip tools, especially on Windows, do not encode file names in UTF-8. When such a name holds non-ASCII characters (like `é`), the zip file cannot be read: the import fails with an `invalid CEN header` error.
 
-With the LTS 2025 version of the plugin, set the charset of these names in the `org.nuxeo.ecm.zip.file.reader.charset.fallback` configuration property, for example with this XML extension in Nuxeo Studio. The zip file is read as UTF-8 first, then with this charset. This platform property also applies to the other zip features of Nuxeo, like the built-in zip import.
+To read these zip files, set the charset of their file names in the `org.nuxeo.ecm.zip.file.reader.charset.fallback` configuration property, for example with this XML extension in Nuxeo Studio. The zip file is read as UTF-8 first, then with this charset. This platform property also applies to the other zip features of Nuxeo, like the built-in zip import.
 
 ```xml
 <extension target="org.nuxeo.runtime.ConfigurationService" point="configuration">
